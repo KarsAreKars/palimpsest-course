@@ -1,0 +1,14 @@
+NOTICE
+
+This repository includes `scripts/install-plugin-local.mjs`, copied verbatim
+from the upstream LearnHarness project
+(https://github.com/amosblomqvist/learnharness, checkout f3622a8, app version
+0.8.0). LearnHarness is licensed AGPL-3.0-only; that license applies to the
+copied script. The upstream file was not modified.
+
+All other files in this repository are MIT-licensed (see LICENSE).
+
+The plugin interoperates with LearnHarness through its published plugin API
+(apiVersion 1) and with Palimpsest (https://github.com/readest/readest) through
+the hpub format and the `readest://` URL scheme. No code from either project is
+vendored.
