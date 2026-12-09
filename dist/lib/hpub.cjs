@@ -35,21 +35,36 @@ function validateHpub(files) {
   let previousStart = -1;
   const seenPages = new Set();
   for (const span of manifest.alignment) {
-    for (const key of ["page", "md_char_start", "md_char_end"]) {
-      if (typeof span[key] !== "number" || !Number.isFinite(span[key]))
-        throw new HpubError(`manifest.json: alignment span is missing numeric ${key}`);
-    }
+    if (typeof span.page !== "number" || !Number.isFinite(span.page))
+      throw new HpubError("manifest.json: alignment span is missing numeric page");
     if (span.page < 1 || span.page > manifest.page_count)
       throw new HpubError(`manifest.json: alignment page ${span.page} is outside 1..${manifest.page_count}`);
     if (seenPages.has(span.page)) throw new HpubError(`manifest.json: duplicate alignment for page ${span.page}`);
     seenPages.add(span.page);
-    // Monotonic page alignment is the entire point of the format.
-    if (span.md_char_start < previousStart)
-      throw new HpubError(`manifest.json: alignment is not monotonic (page ${span.page} starts at ${span.md_char_start}, after ${previousStart})`);
-    previousStart = span.md_char_start;
+
+    // A null/null span is a legitimate unanchored page (front matter, blanks,
+    // a visual page with no text span) — not a malformed book. Mixed null/number
+    // spans are still malformed. Only anchored spans enter monotonic checks.
+    const unanchored =
+      (span.md_char_start === null && span.md_char_end === null) ||
+      (Number.isFinite(span.md_char_start) &&
+        Number.isFinite(span.md_char_end) &&
+        span.md_char_end < span.md_char_start);
+    if (!unanchored) {
+      for (const key of ["md_char_start", "md_char_end"]) {
+        if (typeof span[key] !== "number" || !Number.isFinite(span[key]))
+          throw new HpubError(`manifest.json: alignment span is missing numeric ${key}`);
+      }
+      if (span.md_char_start < previousStart)
+        throw new HpubError(`manifest.json: alignment is not monotonic (page ${span.page} starts at ${span.md_char_start}, after ${previousStart})`);
+      previousStart = span.md_char_start;
+    }
   }
-  const textLength = files["content.md"].length;
+  // Spans use JavaScript string offsets, not UTF-8 byte counts (CJK-safe).
+  const textLength = files["content.md"].toString("utf8").length;
   for (const span of manifest.alignment) {
+    if (span.md_char_start === null && span.md_char_end === null) continue;
+    if (span.md_char_end < span.md_char_start) continue; // quarantined visual/interpolated span
     if (span.md_char_end > textLength)
       throw new HpubError(`manifest.json: page ${span.page} span end ${span.md_char_end} exceeds content.md length ${textLength}`);
     if (span.md_char_end < span.md_char_start)

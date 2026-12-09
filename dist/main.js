@@ -377,45 +377,50 @@ function activate(ctx) {
 
   // Exactly one Settings page; only book/local toggles — teaching style,
   // model/provider, and progression belong to LearnHarness, never here.
-  const settings = ctx.registerSettings({
-    rows: [
-      {
-        key: "palimpsestFolder",
-        type: "text",
-        label: "Palimpsest books folder",
-        description: "Folder scanned for .hpub books (your Palimpsest library's book folder). Leave empty to disable discovery.",
-        value: "",
-        onChange: async (value) => {
-          settings.rows.find((row) => row.key === "palimpsestFolder").value = value;
-          await ctx.call("setSettings", { palimpsestFolder: value });
-        },
-        validate: (value) => (typeof value === "string" ? undefined : "Folder path must be text"),
+  // registerSettings returns an update/dispose handle, NOT the schema object.
+  let currentSettings = { palimpsestFolder: "", telemetry: false, experiments: false };
+  const buildRows = () => [
+    {
+      key: "palimpsestFolder",
+      type: "text",
+      label: "Palimpsest books folder",
+      description: "Folder scanned for .hpub books (your Palimpsest library's book folder). Leave empty to disable discovery.",
+      value: currentSettings.palimpsestFolder,
+      onChange: async (value) => {
+        currentSettings = await ctx.call("setSettings", { palimpsestFolder: value });
+        settingsHandle.update({ rows: buildRows() });
       },
-      {
-        key: "telemetry",
-        type: "toggle",
-        label: "Local reading telemetry",
-        description: "Let dwell/rereading signals suggest probes. Off by default; never a grade.",
-        value: false,
-        onChange: async (value) => {
-          settings.rows.find((row) => row.key === "telemetry").value = value;
-          await ctx.call("setSettings", { telemetry: value });
-        },
+      validate: (value) => (typeof value === "string" ? undefined : "Folder path must be text"),
+    },
+    {
+      key: "telemetry",
+      type: "toggle",
+      label: "Local reading telemetry",
+      description: "Let dwell/rereading signals suggest probes. Off by default; never a grade.",
+      value: currentSettings.telemetry,
+      onChange: async (value) => {
+        currentSettings = await ctx.call("setSettings", { telemetry: value });
+        settingsHandle.update({ rows: buildRows() });
       },
-      {
-        key: "experiments",
-        type: "toggle",
-        label: "Experimental beats",
-        description: "Spatial-anchor reviews and similar experiments. Off by default.",
-        value: false,
-        onChange: async (value) => {
-          settings.rows.find((row) => row.key === "experiments").value = value;
-          await ctx.call("setSettings", { experiments: value });
-        },
+    },
+    {
+      key: "experiments",
+      type: "toggle",
+      label: "Experimental beats",
+      description: "Spatial-anchor reviews and similar experiments. Off by default.",
+      value: currentSettings.experiments,
+      onChange: async (value) => {
+        currentSettings = await ctx.call("setSettings", { experiments: value });
+        settingsHandle.update({ rows: buildRows() });
       },
-    ],
-  });
-  cleanups.push(typeof settings === "function" ? settings : () => settings.dispose?.());
+    },
+  ];
+  const settingsHandle = ctx.registerSettings({ rows: buildRows() });
+  void ctx.call("getSettings").then((saved) => {
+    currentSettings = { ...currentSettings, ...saved };
+    settingsHandle.update({ rows: buildRows() });
+  }).catch(() => undefined); // defaults remain usable if the backend is unavailable
+  cleanups.push(() => settingsHandle.dispose?.());
 
   cleanups.push(registerCheckRenderer(ctx));
 

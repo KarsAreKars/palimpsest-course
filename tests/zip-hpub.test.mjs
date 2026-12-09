@@ -37,6 +37,38 @@ test("fixture invariants: required entries, monotonic alignment, section pages, 
   assert.equal(files["book.pdf"].subarray(0, 5).toString("latin1"), "%PDF-");
 });
 
+test("unanchored null/null pages are legitimate and excluded from the anchor whitelist", () => {
+  const files = readZip(fs.readFileSync(FIXTURE));
+  const manifest = JSON.parse(files["manifest.json"].toString("utf8"));
+  manifest.alignment.unshift({ page: 0, md_char_start: null, md_char_end: null });
+  manifest.page_count += 1;
+  manifest.alignment[0].page = 1;
+  for (let i = 1; i < manifest.alignment.length; i++) manifest.alignment[i].page += 1;
+  files["manifest.json"] = Buffer.from(JSON.stringify(manifest));
+  const accepted = validateHpub(files);
+  assert.equal(accepted.alignment[0].md_char_start, null);
+  const { anchorWhitelist } = require("../dist/lib/book.cjs");
+  const book = { manifest: accepted };
+  assert.ok(anchorWhitelist(book).every((span) => Number.isFinite(span.md_char_start)));
+});
+
+test("mixed null/numeric spans remain malformed", () => {
+  const files = readZip(fs.readFileSync(FIXTURE));
+  const manifest = JSON.parse(files["manifest.json"].toString("utf8"));
+  manifest.alignment[0].md_char_end = null;
+  files["manifest.json"] = Buffer.from(JSON.stringify(manifest));
+  assert.throws(() => validateHpub(files), /numeric md_char_end/);
+});
+
+const TADELIS = "/Users/krishsheladiya/Documents/kimi/workspace/test-books/tadelis-gametheory.hpub";
+test("the real Tadelis hpub imports with legitimate unanchored pages", { skip: !fs.existsSync(TADELIS) }, () => {
+  const manifest = validateHpub(readZip(fs.readFileSync(TADELIS)));
+  assert.equal(manifest.page_count, 417);
+  assert.equal(manifest.alignment.filter((span) => span.md_char_start === null).length, 7);
+  const { anchorWhitelist } = require("../dist/lib/book.cjs");
+  assert.ok(anchorWhitelist({ manifest }).every((span) => Number.isFinite(span.md_char_start)));
+});
+
 test("malformed packages are refused, not degraded: missing manifest.json", () => {
   const files = readZip(fs.readFileSync(FIXTURE));
   delete files["manifest.json"];

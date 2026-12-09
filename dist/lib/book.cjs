@@ -44,12 +44,20 @@ function sectionId(heading) {
 }
 
 /** Load an unpacked book directory: { bookHash?, title, content, manifest, sections }. */
+function isAnchoredSpan(span) {
+  return (
+    Number.isFinite(span.md_char_start) &&
+    Number.isFinite(span.md_char_end) &&
+    span.md_char_end >= span.md_char_start
+  );
+}
+
 function loadBook(dir) {
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
   const content = fs.readFileSync(path.join(dir, "content.md"), "utf8");
   const sections = sectionIndex(content);
   for (const section of sections) {
-    for (const span of manifest.alignment) {
+    for (const span of manifest.alignment.filter(isAnchoredSpan)) {
       // A section belongs to every page its span intersects.
       if (span.md_char_start < section.md_char_end && span.md_char_end > section.md_char_start) {
         section.pages.push(span.page);
@@ -62,7 +70,7 @@ function loadBook(dir) {
 /** Pages intersecting an md char range (an anchor whitelist check). */
 function pagesForRange(manifest, start, end) {
   const pages = [];
-  for (const span of manifest.alignment) {
+  for (const span of manifest.alignment.filter(isAnchoredSpan)) {
     if (span.md_char_start < end && span.md_char_end > start) pages.push(span.page);
   }
   return pages;
@@ -70,7 +78,7 @@ function pagesForRange(manifest, start, end) {
 
 /** The anchor whitelist: every valid (page, md_char_start, md_char_end) span. */
 function anchorWhitelist(book) {
-  return book.manifest.alignment.map((span) => ({
+  return book.manifest.alignment.filter(isAnchoredSpan).map((span) => ({
     page: span.page,
     md_char_start: span.md_char_start,
     md_char_end: span.md_char_end,
@@ -79,7 +87,7 @@ function anchorWhitelist(book) {
 
 function anchorInWhitelist(book, anchor) {
   if (!anchor || typeof anchor !== "object") return false;
-  return book.manifest.alignment.some((span) =>
+  return book.manifest.alignment.filter(isAnchoredSpan).some((span) =>
     span.page === anchor.page &&
     span.md_char_start === anchor.md_char_start &&
     span.md_char_end === anchor.md_char_end);

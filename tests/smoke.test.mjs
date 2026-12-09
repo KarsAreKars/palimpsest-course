@@ -11,13 +11,27 @@ function fixture(t) {
   globalThis.document = document;
   t.after(() => { globalThis.document = previous; });
   const registrations = { views: [], actions: [], placements: [], settings: [], renderers: [], opened: [], calls: [] };
+  const pluginSettings = { palimpsestFolder: "", telemetry: false, experiments: false };
   const ctx = {
     registerView: (view) => registrations.views.push(view),
     registerAction: (action) => registrations.actions.push(action),
     placeAction: (placement) => registrations.placements.push(placement),
-    registerSettings: (settings) => registrations.settings.push(settings),
+    registerSettings: (initial) => {
+      const handle = {
+        rows: initial.rows,
+        update(next) { this.rows = next.rows; },
+        dispose() { this.disposed = true; },
+      };
+      registrations.settings.push(handle);
+      return handle;
+    },
     registerQuestionRenderer: (renderer) => registrations.renderers.push(renderer),
-    call: async (name, input) => { registrations.calls.push({ name, input }); return { imported: false }; },
+    call: async (name, input) => {
+      registrations.calls.push({ name, input });
+      if (name === "setSettings") { Object.assign(pluginSettings, input); return { ...pluginSettings }; }
+      if (name === "getSettings") return { ...pluginSettings };
+      return { imported: false };
+    },
     app: { openView: (id) => registrations.opened.push(id), openSettings: () => {} },
     ui: {
       mountMarkdown: () => ({ dispose: () => {}, update: () => {} }),
@@ -44,6 +58,17 @@ test("activates, registers one view, actions with placements, settings, and the 
   assert.equal(r.renderers[0].id, "palimpsest-check");
   assert.deepEqual(r.renderers[0].supportedContractVersions, [1]);
   assert.equal(typeof cleanup, "function");
+  cleanup();
+});
+
+test("settings toggles persist through the backend and republish through the widget handle", async (t) => {
+  const { ctx, registrations: r } = fixture(t);
+  const cleanup = activate(ctx);
+  const handle = r.settings[0];
+  const telemetry = handle.rows.find((row) => row.key === "telemetry");
+  await telemetry.onChange(true);
+  assert.ok(r.calls.some((call) => call.name === "setSettings" && call.input.telemetry === true));
+  assert.equal(handle.rows.find((row) => row.key === "telemetry").value, true);
   cleanup();
 });
 
@@ -116,6 +141,6 @@ test("answered view shows the exact answer, confidence, outcome, badge, and sour
   assert.match(text, /known wrong reading/);
   const link = container.querySelector("a.pc-source-link");
   assert.equal(link.getAttribute("href"), "readest://book/deadbeef?page=1");
-  assert.deepEqual(calls, ["courseState"]);
+  assert.deepEqual(calls, ["getSettings", "courseState"]); // settings hydration + source lookup
   if (typeof cleanup === "function") cleanup();
 });
