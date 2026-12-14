@@ -35,7 +35,13 @@ function sectionIndex(content) {
     section.pages = [];
     section.body = content.slice(section.md_char_start, section.md_char_end).trim();
   }
-  return sections;
+  // A title/copyright block is packaging, not the first lesson. Keep it in
+  // content.md and its citation whitelist, but do not make it a route stop
+  // when the book has substantive sections after it.
+  const teachable = sections.length > 1
+    ? sections.filter((section, index) => !(index === 0 && /copyright|all rights reserved|published by|isbn/i.test(section.body) && !/chapter\s+\d+/i.test(section.heading)))
+    : sections;
+  return teachable.length ? teachable : sections;
 }
 
 function sectionId(heading) {

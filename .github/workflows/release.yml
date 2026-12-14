@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  package-and-publish:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked development dependencies
+        run: npm ci
+      - name: Verify tag and package versions agree
+        run: node -e 'const fs=require("node:fs"); const manifest=JSON.parse(fs.readFileSync("dist/manifest.json","utf8")); const pkg=JSON.parse(fs.readFileSync("package.json","utf8")); const expected=`v${manifest.version}`; if(process.env.GITHUB_REF_NAME!==expected || pkg.version!==manifest.version) throw Error(`Expected tag ${expected} with matching package.json version`); console.log(`Verified ${manifest.id}@${manifest.version}`);'
+      - name: Build and test
+        run: npm test
+      - name: Build public ZIP and SHA256SUMS
+        run: npm run package
+      - name: Verify archive checksum
+        working-directory: release
+        run: shasum -a 256 -c SHA256SUMS
+      - name: Publish GitHub release assets
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: |
+            release/*-macos.zip
+            release/SHA256SUMS
+          fail_on_unmatched_files: true
+          generate_release_notes: true

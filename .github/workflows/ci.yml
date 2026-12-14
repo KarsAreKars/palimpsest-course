@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    name: Test and package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked development dependencies
+        run: npm ci
+      - name: Build and test
+        run: npm test
+      - name: Verify release packaging
+        run: npm run package -- --output-dir "${RUNNER_TEMP}/palimpsest-release"
+      - name: Verify archive checksum
+        working-directory: ${{ runner.temp }}/palimpsest-release
+        run: node -e 'const fs=require("node:fs"),crypto=require("node:crypto"); const line=fs.readFileSync("SHA256SUMS","utf8").trim(); const match=/^([a-f0-9]{64})  (.+)$/.exec(line); if(!match) throw Error("Invalid SHA256SUMS"); const actual=crypto.createHash("sha256").update(fs.readFileSync(match[2])).digest("hex"); if(actual!==match[1]) throw Error("Archive checksum mismatch"); console.log(`Verified ${match[2]}`);'

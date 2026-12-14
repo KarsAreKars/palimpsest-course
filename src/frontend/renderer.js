@@ -4,8 +4,6 @@
  *  the host latches, validates, grades, and saves the envelope. The plugin
  *  never submits on its own. */
 
-import { sourceLink } from "./deeplink.js";
-
 const CONFIDENCE = [
   { id: "sure", label: "Sure" },
   { id: "think-so", label: "Think so" },
@@ -19,8 +17,11 @@ export function registerCheckRenderer(ctx) {
 
     mountQuestion(container, context) {
       const payload = context?.input?.payload ?? {};
+      const questionText = typeof context?.input?.question === "string" && context.input.question.trim()
+        ? context.input.question
+        : typeof payload.prompt === "string" ? payload.prompt : "";
       const root = el("div", "pc-question");
-      const prompt = el("p", "pc-prompt", typeof payload.prompt === "string" ? payload.prompt : "");
+      const prompt = el("p", "pc-prompt", questionText);
       root.append(prompt);
       if (payload.anchor && Number.isInteger(payload.anchor.page)) {
         const chip = el("span", "pc-page-chip", `⟦book p.${payload.anchor.page}⟧`);
@@ -37,6 +38,14 @@ export function registerCheckRenderer(ctx) {
       textarea.rows = 3;
       textarea.placeholder = "Answer in your own words…";
       textarea.setAttribute("aria-label", "Your answer");
+      // The host's global Space shortcut is for playback/page navigation.
+      // Keep it out of this text editor without preventing the literal space
+      // character from reaching the textarea.
+      textarea.addEventListener("keydown", (event) => {
+        if (event.key === " " || event.code === "Space" || event.key === "Enter") {
+          event.stopPropagation();
+        }
+      });
       const confidenceRow = el("div", "pc-confidence");
       const confidenceLabel = el("span", "pc-confidence-label", "How sure are you?");
       confidenceRow.append(confidenceLabel);
@@ -116,17 +125,6 @@ export function registerCheckRenderer(ctx) {
       root.append(el("p", "pc-outcome", outcome));
       if (ctx.ui?.mountBadge) {
         ctx.ui.mountBadge(badgeContainer, { text: "⟦book⟧ page-anchored check" }, { signal: context.signal });
-      }
-      if (payload.anchor && Number.isInteger(payload.anchor.page)) {
-        try {
-          const state = await ctx.call("courseState");
-          if (state?.imported && state.bookHash) {
-            const link = el("a", "pc-source-link", `Open page ${payload.anchor.page} in Palimpsest Reader`);
-            link.href = sourceLink(state.bookHash, payload.anchor);
-            link.rel = "noopener noreferrer";
-            root.append(link);
-          }
-        } catch { /* the answered card still renders without the link */ }
       }
       container.append(root);
       return () => root.remove();

@@ -1,6 +1,6 @@
 {
   "name": "palimpsest-course",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Palimpsest Course — turn an hpub book into a guided course inside LearnHarness.",
   "license": "MIT",
   "type": "module",
@@ -9,6 +9,7 @@
     "build": "node scripts/build.mjs",
     "pretest": "node scripts/build.mjs",
     "test": "node --test tests/",
+    "package": "node scripts/package-release.mjs",
     "install:local": "npm run build && node scripts/install-plugin-local.mjs"
   },
   "devDependencies": {

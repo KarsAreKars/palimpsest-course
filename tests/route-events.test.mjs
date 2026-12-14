@@ -10,6 +10,7 @@ const require = createRequire(import.meta.url);
 const { createState, importBuffer } = require("../dist/lib/handlers.cjs");
 const { readEvents, appendEvent, foldEvents, rebuildLedger } = require("../dist/lib/events.cjs");
 const { buildRoute, firstUnfinished } = require("../dist/lib/route.cjs");
+const { sectionIndex } = require("../dist/lib/book.cjs");
 const FIXTURE = path.resolve(import.meta.dirname, "../fixtures/tiny-book.hpub");
 
 function fixtureState(t) {
@@ -18,6 +19,19 @@ function fixtureState(t) {
   const ctx = { dataDirectory, cleanup() {}, handle() {}, learning: { getSession: () => null } };
   return { state: createState(ctx), dataDirectory };
 }
+
+test("title and copyright front matter is not the first teachable route stop", () => {
+  const content = [
+    "# Game Theory",
+    "## Game Theory An Introduction",
+    "Copyright © 2013 by Princeton University Press. Published by Princeton University Press.",
+    "## Chapter 1 The Single-Person Decision Problem",
+    "A decision problem has feasible actions and preferences over their consequences.",
+  ].join("\n");
+  const sections = sectionIndex(content);
+  assert.deepEqual(sections.map((section) => section.heading), ["Chapter 1 The Single-Person Decision Problem"]);
+  assert.match(sections[0].body, /feasible actions/);
+});
 
 test("import builds the TOC-ordered route; first unfinished is section 1", (t) => {
   const { state } = fixtureState(t);

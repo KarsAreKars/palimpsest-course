@@ -2,3 +2,4 @@ node_modules/
 *.partial
 .DS_Store
 data/
+release/

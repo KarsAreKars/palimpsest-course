@@ -12,6 +12,8 @@ function paths(dataDirectory) {
     events: path.join(dataDirectory, "events.jsonl"),
     ledger: path.join(dataDirectory, "ledger.json"),
     route: path.join(dataDirectory, "route.json"),
+    course: path.join(dataDirectory, "course.json"),
+    agentDefinitions: path.join(dataDirectory, "agent-definitions.json"),
     settings: path.join(dataDirectory, "settings.json"),
   };
 }
