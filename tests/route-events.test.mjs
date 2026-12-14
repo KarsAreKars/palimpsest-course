@@ -93,6 +93,23 @@ test("foldEvents is a pure rebuild: kill and restart reproduces the identical le
   assert.deepEqual(replayed, first, "foldEvents(readEvents) must equal the written ledger");
 });
 
+test("attempt folding defaults legacy checks and preserves unknown transfer correctness", () => {
+  const legacy = foldEvents([{
+    id: "book:legacy", bookHash: "book", type: "lesson.attempt", at: "2026-12-14T00:00:00Z",
+    payload: { conceptSlug: "c1", sectionId: "s1", answer: "current model", confidence: "sure" },
+  }]);
+  assert.equal(legacy.attempts[0].checkKind, "recognition");
+  assert.equal(legacy.attempts[0].support, "unaided");
+  assert.equal(legacy.attempts[0].correct, null);
+  const transfer = foldEvents([{
+    id: "book:transfer", bookHash: "book", type: "lesson.attempt", at: "2026-12-14T00:01:00Z",
+    payload: { conceptSlug: "c1", sectionId: "s1", answer: "new application", confidence: "sure", checkKind: "transfer", support: "unaided", correct: null },
+  }]);
+  assert.equal(transfer.attempts[0].checkKind, "transfer");
+  assert.equal(transfer.attempts[0].support, "unaided");
+  assert.equal(transfer.attempts[0].correct, null);
+});
+
 test("discovery scans a configured folder and imports unread hpub files; absent folder is a clear miss", (t) => {
   const { state } = fixtureState(t);
   const { discoverPalimpsest } = require("../dist/lib/handlers.cjs");

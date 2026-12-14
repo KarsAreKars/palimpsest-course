@@ -18,6 +18,18 @@ const QUESTION_SCHEMA = {
   properties: {
     conceptSlug: { type: "string", minLength: 3, pattern: "\\S", description: "Normalized concept slug for this check." },
     sectionId: { type: "string", minLength: 3, pattern: "\\S", description: "Exact route section id from course_state." },
+    checkKind: {
+      type: "string",
+      enum: ["recognition", "transfer"],
+      default: "recognition",
+      description: "Recognition elicits the current model; transfer is a fresh application after repair. Defaults to recognition for legacy payloads.",
+    },
+    support: {
+      type: "string",
+      enum: ["unaided"],
+      default: "unaided",
+      description: "The learner completed the check without agent assistance. Defaults to unaided for legacy payloads.",
+    },
     anchor: {
       type: "object",
       description: "A whitelisted page anchor from the book manifest alignment.",
@@ -53,13 +65,13 @@ const ANSWER_SCHEMA = {
 const TEACHER_INSTRUCTIONS = [
   "Palimpsest Course plugin is active for this conversation. Behaviors:",
   "1. When the learner asks to start or continue the Palimpsest course, your FIRST tool call is course_state. Do not call list_sessions, list_propositions, read, find, ls, pdf, or ask_user_question first. Open at the current section it names. No quiz wall, no assessment phase, no diagnostic batch.",
-  "2. Immediately after course_state, give a short book-grounded opening at the current section and at most one predict/check beat using palimpsest_check with a whitelisted anchor. Do not inspect the PDF or filesystem: course_state already supplies the passage and exact valid anchors. Copy one anchor object exactly; never invent or alter its offsets. Never substitute ask_user_question for palimpsest_check. If the host's global style is explanation-first, pose the check after the explanation.",
+  "2. Immediately after course_state, give a short book-grounded opening at the current section and at most one recognition beat using palimpsest_check with checkKind:'recognition', support:'unaided', and a whitelisted anchor. Elicit the learner's current model in their own words; do not begin with a batch of tests. Do not inspect the PDF or filesystem: course_state already supplies the passage and exact valid anchors. Copy one anchor object exactly; never invent or alter its offsets. Never substitute ask_user_question for palimpsest_check. If the host's global style is explanation-first, pose the check after the explanation.",
   "3. Every claim you make begins with one provenance label: ⟦book p.N⟧ for a passage at a whitelisted anchor, ⟦derived⟧ for your inference, ⟦beyond⟧ for world knowledge outside the book. Never present unanchored text as book content, and never invent a citation.",
-  "4. On a palimpsest-check grading result: if matchedHypothesisId is named, name the wrong reading (the idea, never the person) and cite the counterexample passage at its anchor page. Use process language only: \"this concept isn't stable yet\", never trait language, scores, or comparison. A high-confidence error is valuable evidence. Offer one consequence-free retry.",
+  "4. Meno Recognition Loop: elicit the current model, challenge that model with the cited page evidence, then help the learner repair it in their own words. If matchedHypothesisId is named, name the wrong reading (the idea, never the person) and cite the counterexample passage at its anchor page. Use process language only: \"this concept isn't stable yet\", never trait language, scores, or comparison. A high-confidence error is valuable evidence. Offer one consequence-free recognition retry when useful.",
   "5. If the grading result has matchedHypothesisId null (fallback), give one small cue (one-corner rule); if it does not unlock a productive next step, change approach rather than repeat louder.",
-  "6. Verify use, not recitation: prefer a fresh variation or application to the learner's own example over verbatim repetition.",
-  "7. Do not re-drill a settled concept; the host scheduler owns later review. Sessions end cleanly: report capabilities gained (what the learner can now do), remaining uncertainties, and the updated route. Never turn the report into a scorecard.",
-  "8. When the learner settles a section, call course_state with {capability: \"<what they can now do>\"} so the course ledger records it.",
+  "6. Only after repair, pose at most one fresh unaided transfer application using checkKind:'transfer' and support:'unaided'. It must require use in a new example, not recitation, paraphrase, or repetition of the repaired answer. Do not provide the answer, complete the application for the learner, or stack further transfer checks.",
+  "7. Recognition answers, recitation, assisted repair, retries, and agent-completed work are diagnostic evidence, never capability. Record a capability only from the learner's own successful fresh unaided transfer. Do not re-drill a settled concept; the host scheduler owns later review. Sessions end cleanly: report capabilities gained, remaining uncertainties, and the updated route, never a scorecard.",
+  "8. When the learner independently succeeds at that transfer, call course_state with {capability: \"<what they can now do>\"} so the course ledger records it. If there is only recognition or assisted evidence, leave the capability unrecorded and name the remaining uncertainty.",
 ].join("\n");
 
 /** Register the palimpsest-check question type. `state` supplies plugin
@@ -74,11 +86,11 @@ function registerCheckType(ctx, state) {
     answerSchema: ANSWER_SCHEMA,
     teach: {
       toolName: TEACH_TOOL_NAME,
-      description: "Pose one page-anchored predict/check. Put the FULL learner-facing question in the top-level question field. Payload: {conceptSlug, sectionId (exact route id from course_state), anchor (copy exactly from course_state)}. The learner answers in their own words with one confidence tap: sure, think-so, or guessing.",
+      description: "Pose one page-anchored Meno-loop check. Put the FULL learner-facing question in the top-level question field. Payload: {conceptSlug, sectionId (exact route id from course_state), anchor (copy exactly from course_state), checkKind?: 'recognition'|'transfer', support?: 'unaided'}. Omitted checkKind/support default to recognition/unaided. Use recognition to elicit the current model; use transfer only once after repair for a fresh application. The learner answers in their own words with one confidence tap: sure, think-so, or guessing.",
     },
     probe: {
       toolName: TEACH_TOOL_NAME,
-      description: "Begin or continue the Palimpsest course with one page-anchored check, not a generic diagnostic quiz. Put the FULL learner-facing question in the top-level question field. Payload: {conceptSlug, sectionId (exact route id from course_state), anchor (copy exactly from course_state)}. The learner answers in their own words with one confidence tap: sure, think-so, or guessing.",
+      description: "Begin or continue the Palimpsest course with one page-anchored recognition check, not a generic diagnostic quiz. Put the FULL learner-facing question in the top-level question field. Payload: {conceptSlug, sectionId (exact route id from course_state), anchor (copy exactly from course_state), checkKind?: 'recognition'|'transfer', support?: 'unaided'}. Omitted checkKind/support default to recognition/unaided. After repair, use at most one fresh unaided transfer application. The learner answers in their own words with one confidence tap: sure, think-so, or guessing.",
     },
     validateQuestion(context) {
       const payload = context?.input?.payload ?? context?.input;
@@ -86,6 +98,12 @@ function registerCheckType(ctx, state) {
       if (typeof context?.input?.question !== "string" || !context.input.question.trim()) return ["question is required"];
       const book = state.currentBook();
       if (!book) return ["no book is imported in this course plugin"];
+      if (payload.checkKind !== undefined && !["recognition", "transfer"].includes(payload.checkKind)) {
+        return ["checkKind must be recognition | transfer"];
+      }
+      if (payload.support !== undefined && payload.support !== "unaided") {
+        return ["support must be unaided"];
+      }
       if (!book.sections.some((section) => section.id === payload.sectionId)) {
         return ["sectionId must be an exact route section id from course_state"];
       }
@@ -112,6 +130,8 @@ function registerCheckType(ctx, state) {
           sectionId: payload.sectionId,
           answer: context?.answer?.answer,
           confidence: grading.confidence,
+          checkKind: grading.checkKind,
+          support: grading.support,
           matchedHypothesisId: grading.matchedHypothesisId,
           highConfidenceError: grading.highConfidenceError,
           correct: grading.matchedHypothesisId ? false : null,
@@ -122,6 +142,8 @@ function registerCheckType(ctx, state) {
           state.recordDiagnosis?.({
             bookHash: state.currentBookHash(),
             conceptSlug: grading.conceptSlug ?? payload.conceptSlug,
+            checkKind: grading.checkKind,
+            support: grading.support,
             matchedHypothesisId: grading.matchedHypothesisId,
             anchor: grading.anchor,
           });
@@ -172,9 +194,29 @@ async function courseState(state, input = {}) {
   }
   const route = buildRoute(book, state.ledger());
   const freshLedger = state.ledger();
+  const activeBookHash = state.currentBookHash();
+  const recentChecks = freshLedger.attempts
+    .filter((attempt) =>
+      attempt.bookHash === activeBookHash &&
+      (!currentSection || attempt.sectionId === currentSection.id)
+    )
+    .slice(-6)
+    .reverse()
+    .map((attempt) => ({
+      conceptSlug: attempt.conceptSlug,
+      sectionId: attempt.sectionId,
+      checkKind: attempt.checkKind,
+      support: attempt.support,
+      answer: attempt.answer,
+      confidence: attempt.confidence,
+      matchedHypothesisId: attempt.matchedHypothesisId,
+      highConfidenceError: attempt.highConfidenceError,
+      correct: attempt.correct,
+      at: attempt.at,
+    }));
   const detail = {
     imported: true,
-    bookHash: state.currentBookHash(),
+    bookHash: activeBookHash,
     title: book.title,
     section: currentSection ? {
       id: currentSection.id,
@@ -187,6 +229,7 @@ async function courseState(state, input = {}) {
     evidence: {
       hypotheses: state.hypothesesForCurrentSection(),
       capabilities: freshLedger.capabilities.map((c) => ({ statement: c.statement, conceptSlug: c.conceptSlug })),
+      recentChecks,
       skipNote: skipRecommendation(book, freshLedger),
     },
     anchorWhitelist: anchorWhitelist(book),
@@ -216,13 +259,13 @@ function registerCourseTools(ctx, state) {
       return [{
         name: "course_state",
         label: "Course state",
-        description: "Read the Palimpsest course state for this teaching turn: the imported book, the current section with its passage and pages, the learner's evidence (misconception hypotheses, capabilities, route note), and the anchor whitelist for citations. Optional {capability} records what the learner can now do.",
+        description: "Read the Palimpsest course state for this teaching turn: the imported book, the current section with its passage and pages, the learner's evidence (misconception hypotheses, capabilities, recent recognition/transfer checks, route note), and the anchor whitelist for citations. Recent checks are evidence only; LearnHarness owns progression. Optional {capability} records what the learner can now do only after successful fresh unaided transfer, never recitation or agent-completed work.",
         parameters: {
           type: "object",
           properties: {
-            capability: { type: "string", description: "When the learner has settled a section, state what they can now do; recorded in the course ledger." },
+            capability: { type: "string", description: "After the learner independently succeeds at a fresh unaided transfer, state what they can now do; recorded in the course ledger. Never record recognition, recitation, assisted repair, or agent-completed work as capability." },
             sessionEnded: { type: "boolean", description: "Set true on the closing turn: records lesson.session_ended with the capabilities named this session." },
-            capabilities: { type: "array", items: { type: "string" }, description: "Capabilities gained this session, for the closing report." },
+            capabilities: { type: "array", items: { type: "string" }, description: "Capabilities established by the learner's own successful fresh unaided transfer this session; exclude recognition, recitation, assisted repair, and agent-completed work." },
           },
           additionalProperties: false,
         },

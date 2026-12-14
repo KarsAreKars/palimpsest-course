@@ -42,6 +42,8 @@ function diagnose(ledger, input, answer) {
     matchedHypothesisId,
     confidence,
     conceptSlug: conceptSlug ?? null,
+    checkKind: input?.checkKind ?? "recognition",
+    support: input?.support ?? "unaided",
     anchor: input?.anchor ?? null,
     highConfidenceError: confidence === "sure" && matchedHypothesisId !== null,
     fallback: matchedHypothesisId === null,

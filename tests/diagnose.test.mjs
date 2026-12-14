@@ -50,6 +50,21 @@ test("guessing confidence is carried verbatim into grading", () => {
   assert.equal(grading.highConfidenceError, false, "only a SURE wrong answer is a high-confidence error");
 });
 
+test("recognition is the legacy default; fresh transfer retains its unaided semantics", () => {
+  const recognition = diagnose(ledgerWithHypothesis(), input, { answer: "It opens with alpha.", confidence: "think-so" });
+  assert.equal(recognition.checkKind, "recognition");
+  assert.equal(recognition.support, "unaided");
+  const transfer = diagnose(
+    ledgerWithHypothesis(),
+    { ...input, checkKind: "transfer", support: "unaided" },
+    { answer: "A new example opens with alpha.", confidence: "sure" },
+  );
+  assert.equal(transfer.checkKind, "transfer");
+  assert.equal(transfer.support, "unaided");
+  assert.equal(transfer.matchedHypothesisId, null);
+  assert.equal(transfer.capability, undefined, "diagnosis never promotes an answer to capability");
+});
+
 test("identity-safe audit: trait language is rejected, process language passes", () => {
   assert.equal(auditProcessLanguage("This concept isn't stable yet — let's look at the page."), true);
   assert.equal(auditProcessLanguage("you are bad at this"), false);

@@ -80,7 +80,10 @@ function foldEvents(events) {
       case "lesson.attempt": {
         const attempt = {
           conceptSlug: p.conceptSlug, sectionId: p.sectionId,
-          correct: Boolean(p.correct), confidence: p.confidence,
+          checkKind: p.checkKind === "transfer" ? "transfer" : "recognition",
+          support: "unaided",
+          correct: p.correct === true ? true : p.correct === false ? false : null,
+          confidence: p.confidence,
           matchedHypothesisId: p.matchedHypothesisId ?? null,
           highConfidenceError: Boolean(p.highConfidenceError),
           answer: typeof p.answer === "string" ? p.answer : "",

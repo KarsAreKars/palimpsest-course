@@ -130,6 +130,8 @@ function createState(ctx) {
   function recordDiagnosis(payload) {
     const result = appendEvent(p.events, payload.bookHash ?? currentBookHash() ?? "unknown", "lesson.diagnosis", {
       conceptSlug: payload.conceptSlug,
+      checkKind: payload.checkKind ?? "recognition",
+      support: payload.support ?? "unaided",
       matchedHypothesisId: payload.matchedHypothesisId,
       anchor: payload.anchor ?? null,
     });

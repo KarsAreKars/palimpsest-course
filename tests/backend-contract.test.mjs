@@ -209,6 +209,38 @@ test("backend contributes one check, tools, and instructions to prober, teacher,
   assert.equal(registrations.instructions.length, 1);
   assert.deepEqual(registrations.instructions[0].agents, ["prober", "teacher", "practice"]);
   assert.match(registrations.instructions[0].text, /no quiz wall/i);
+  assert.match(registrations.instructions[0].text, /Meno Recognition Loop/);
+  assert.match(registrations.instructions[0].text, /at most one fresh unaided transfer application/i);
+  assert.match(registrations.instructions[0].text, /recitation, assisted repair, retries, and agent-completed work are diagnostic evidence, never capability/i);
+});
+
+test("check payload schema is legacy-compatible and has no generic thinking field", (t) => {
+  const { registrations, call } = activateBackend(t);
+  importFixture(call);
+  const def = registrations.questionTypes[0];
+  const { QUESTION_SCHEMA, ANSWER_SCHEMA } = require("../dist/lib/teach.cjs");
+  assert.deepEqual(QUESTION_SCHEMA.required, ["conceptSlug", "sectionId", "anchor"]);
+  assert.deepEqual(QUESTION_SCHEMA.properties.checkKind.enum, ["recognition", "transfer"]);
+  assert.equal(QUESTION_SCHEMA.properties.checkKind.default, "recognition");
+  assert.deepEqual(QUESTION_SCHEMA.properties.support.enum, ["unaided"]);
+  assert.equal(QUESTION_SCHEMA.properties.support.default, "unaided");
+  assert.equal(QUESTION_SCHEMA.properties.thinking, undefined);
+  assert.deepEqual(Object.keys(ANSWER_SCHEMA.properties).sort(), ["answer", "confidence"]);
+  assert.equal(ANSWER_SCHEMA.properties.thinking, undefined);
+  assert.equal(def.showThinking, false);
+
+  const legacy = { question: "Which letter opens the book?", payload: { conceptSlug: "section-1-the-claim", sectionId: "section-1-the-claim", anchor: PAGE1_ANCHOR } };
+  assert.equal(def.validateQuestion({ input: legacy }), undefined);
+  const transfer = structuredClone(legacy);
+  transfer.payload.checkKind = "transfer";
+  transfer.payload.support = "unaided";
+  assert.equal(def.validateQuestion({ input: transfer }), undefined);
+  const assisted = structuredClone(transfer);
+  assisted.payload.support = "agent-assisted";
+  assert.match(def.validateQuestion({ input: assisted })[0], /support must be unaided/);
+  const invalidKind = structuredClone(legacy);
+  invalidKind.payload.checkKind = "recitation";
+  assert.match(def.validateQuestion({ input: invalidKind })[0], /checkKind must be recognition \| transfer/);
 });
 
 test("validateQuestion gates the anchor whitelist; validateAnswer gates confidence", (t) => {
@@ -239,15 +271,74 @@ test("gradeAnswer diagnoses the seeded hypothesis, returns finite JSON, and appe
   });
   assert.equal(grading.matchedHypothesisId, "tiny:opens-with-beta");
   assert.equal(grading.highConfidenceError, true);
+  assert.equal(grading.checkKind, "recognition");
+  assert.equal(grading.support, "unaided");
   assert.equal(typeof grading.passage, "string", "page-cited counterexample passage is supplied for the teacher");
   const events = fs.readFileSync(path.join(dataDirectory, "events.jsonl"), "utf8").trim().split("\n").map(JSON.parse);
   const attempt = events.find((event) => event.type === "lesson.attempt");
   assert.ok(attempt, "lesson.attempt event must be appended");
   assert.equal(attempt.payload.answer, "beta");
   assert.equal(attempt.payload.confidence, "sure");
+  assert.equal(attempt.payload.checkKind, "recognition");
+  assert.equal(attempt.payload.support, "unaided");
   assert.equal(attempt.payload.matchedHypothesisId, "tiny:opens-with-beta");
   const diagnosis = events.find((event) => event.type === "lesson.diagnosis");
+  assert.equal(diagnosis.payload.checkKind, "recognition");
+  assert.equal(diagnosis.payload.support, "unaided");
   assert.equal(diagnosis.payload.matchedHypothesisId, "tiny:opens-with-beta");
+  const tools = registrations.tools[0].create({ chatId: "chat-recognition", agent: "teacher" });
+  const grounded = await tools[0].execute("recognition-evidence", {});
+  assert.equal(grounded.details.evidence.recentChecks.length, 1);
+  assert.equal(grounded.details.evidence.recentChecks[0].checkKind, "recognition");
+  assert.equal(grounded.details.evidence.recentChecks[0].support, "unaided");
+  assert.equal(grounded.details.evidence.recentChecks[0].matchedHypothesisId, "tiny:opens-with-beta");
+});
+
+test("fresh transfer stays unaided diagnostic evidence, not automatic capability or progression", async (t) => {
+  const { registrations, call, dataDirectory } = activateBackend(t);
+  importFixture(call);
+  const def = registrations.questionTypes[0];
+  const grading = await def.gradeAnswer({
+    input: {
+      question: "Apply the claim to a new example.",
+      payload: {
+        conceptSlug: "section-1-the-claim",
+        sectionId: "section-1-the-claim",
+        anchor: PAGE1_ANCHOR,
+        checkKind: "transfer",
+      },
+    },
+    answer: { answer: "alpha", confidence: "think-so" },
+    signal: new AbortController().signal,
+  });
+  assert.equal(grading.checkKind, "transfer");
+  assert.equal(grading.support, "unaided", "omitted support defaults to unaided");
+  assert.equal(grading.matchedHypothesisId, null);
+
+  const events = fs.readFileSync(path.join(dataDirectory, "events.jsonl"), "utf8").trim().split("\n").map(JSON.parse);
+  const attempt = events.find((event) => event.type === "lesson.attempt");
+  assert.equal(attempt.payload.checkKind, "transfer");
+  assert.equal(attempt.payload.support, "unaided");
+  assert.equal(attempt.payload.correct, null, "absence of a misconception match is not a correctness verdict");
+  assert.equal(events.some((event) => event.type === "capability.gained"), false);
+
+  const tools = registrations.tools[0].create({ chatId: "chat-transfer", agent: "teacher" });
+  const grounded = await tools[0].execute("transfer-evidence", {});
+  assert.equal(grounded.details.evidence.recentChecks.length, 1);
+  assert.deepEqual(grounded.details.evidence.recentChecks[0], {
+    conceptSlug: "section-1-the-claim",
+    sectionId: "section-1-the-claim",
+    checkKind: "transfer",
+    support: "unaided",
+    answer: "alpha",
+    confidence: "think-so",
+    matchedHypothesisId: null,
+    highConfidenceError: false,
+    correct: null,
+    at: attempt.at,
+  });
+  assert.deepEqual(grounded.details.evidence.capabilities, []);
+  assert.ok(grounded.details.route.every((row) => row.status === "unfinished"));
 });
 
 test("course_state tool returns current section + whitelist; capability input records capability.gained", async (t) => {
