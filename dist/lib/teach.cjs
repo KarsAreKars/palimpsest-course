@@ -17,7 +17,7 @@ const QUESTION_SCHEMA = {
   type: "object",
   properties: {
     conceptSlug: { type: "string", minLength: 3, pattern: "\\S", description: "Normalized concept slug for this check." },
-    sectionId: { type: "string", minLength: 3, pattern: "\\S", description: "Exact route section id from course_state." },
+    sectionId: { type: "string", description: "Route section id from course_state. Advisory metadata; the anchor whitelist, not this label, gates citation validity." },
     checkKind: {
       type: "string",
       enum: ["recognition", "transfer"],
@@ -43,7 +43,7 @@ const QUESTION_SCHEMA = {
     },
     prompt: { type: "string", description: "Optional legacy duplicate; put the full learner question in the tool's top-level question field instead." },
   },
-  required: ["conceptSlug", "sectionId", "anchor"],
+  required: ["conceptSlug", "anchor"],
   additionalProperties: false,
 };
 
@@ -65,7 +65,7 @@ const ANSWER_SCHEMA = {
 const TEACHER_INSTRUCTIONS = [
   "Palimpsest Course plugin is active for this conversation. Behaviors:",
   "1. When the learner asks to start or continue the Palimpsest course, your FIRST tool call is course_state. Do not call list_sessions, list_propositions, read, find, ls, pdf, or ask_user_question first. Open at the current section it names. No quiz wall, no assessment phase, no diagnostic batch.",
-  "2. Immediately after course_state, give a short book-grounded opening at the current section and at most one recognition beat using palimpsest_check with checkKind:'recognition', support:'unaided', and a whitelisted anchor. Elicit the learner's current model in their own words; do not begin with a batch of tests. Do not inspect the PDF or filesystem: course_state already supplies the passage and exact valid anchors. Copy one anchor object exactly; never invent or alter its offsets. Never substitute ask_user_question for palimpsest_check. If the host's global style is explanation-first, pose the check after the explanation.",
+  "2. Immediately after course_state, give a short book-grounded opening at the current section and at most one recognition beat using palimpsest_check with checkKind:'recognition', support:'unaided', and a whitelisted anchor. Elicit the learner's current model in their own words; do not begin with a batch of tests. Use the section's COMPLETE sectionId verbatim from course_state and a descriptive conceptSlug of at least 3 characters; never use one-letter placeholders such as T or m. Put the full learner-facing question in the top-level question field. Do not inspect the PDF or filesystem: course_state already supplies the passage and exact valid anchors. Copy one anchor object exactly; never invent or alter its offsets. Never substitute ask_user_question for palimpsest_check. If the host's global style is explanation-first, pose the check after the explanation.",
   "3. Every claim you make begins with one provenance label: ⟦book p.N⟧ for a passage at a whitelisted anchor, ⟦derived⟧ for your inference, ⟦beyond⟧ for world knowledge outside the book. Never present unanchored text as book content, and never invent a citation.",
   "4. Meno Recognition Loop: elicit the current model, challenge that model with the cited page evidence, then help the learner repair it in their own words. If matchedHypothesisId is named, name the wrong reading (the idea, never the person) and cite the counterexample passage at its anchor page. Use process language only: \"this concept isn't stable yet\", never trait language, scores, or comparison. A high-confidence error is valuable evidence. Offer one consequence-free recognition retry when useful.",
   "5. If the grading result has matchedHypothesisId null (fallback), give one small cue (one-corner rule); if it does not unlock a productive next step, change approach rather than repeat louder.",
@@ -86,11 +86,11 @@ function registerCheckType(ctx, state) {
     answerSchema: ANSWER_SCHEMA,
     teach: {
       toolName: TEACH_TOOL_NAME,
-      description: "Pose one page-anchored Meno-loop check. Put the FULL learner-facing question in the top-level question field. Payload: {conceptSlug, sectionId (exact route id from course_state), anchor (copy exactly from course_state), checkKind?: 'recognition'|'transfer', support?: 'unaided'}. Omitted checkKind/support default to recognition/unaided. Use recognition to elicit the current model; use transfer only once after repair for a fresh application. The learner answers in their own words with one confidence tap: sure, think-so, or guessing.",
+      description: "Pose one page-anchored Meno-loop check. Put the FULL learner-facing question in the top-level question field. Payload: {conceptSlug, sectionId (FULL verbatim route id from course_state, at least 3 characters; never a one-letter placeholder), anchor (copy exactly from course_state), checkKind?: 'recognition'|'transfer', support?: 'unaided'}. Omitted checkKind/support default to recognition/unaided. Use recognition to elicit the current model; use transfer only once after repair for a fresh application. The learner answers in their own words with one confidence tap: sure, think-so, or guessing.",
     },
     probe: {
       toolName: TEACH_TOOL_NAME,
-      description: "Begin or continue the Palimpsest course with one page-anchored recognition check, not a generic diagnostic quiz. Put the FULL learner-facing question in the top-level question field. Payload: {conceptSlug, sectionId (exact route id from course_state), anchor (copy exactly from course_state), checkKind?: 'recognition'|'transfer', support?: 'unaided'}. Omitted checkKind/support default to recognition/unaided. After repair, use at most one fresh unaided transfer application. The learner answers in their own words with one confidence tap: sure, think-so, or guessing.",
+      description: "Begin or continue the Palimpsest course with one page-anchored recognition check, not a generic diagnostic quiz. Put the FULL learner-facing question in the top-level question field. Payload: {conceptSlug, sectionId (FULL verbatim route id from course_state, at least 3 characters; never a one-letter placeholder), anchor (copy exactly from course_state), checkKind?: 'recognition'|'transfer', support?: 'unaided'}. Omitted checkKind/support default to recognition/unaided. After repair, use at most one fresh unaided transfer application. The learner answers in their own words with one confidence tap: sure, think-so, or guessing.",
     },
     validateQuestion(context) {
       const payload = context?.input?.payload ?? context?.input;
@@ -103,9 +103,6 @@ function registerCheckType(ctx, state) {
       }
       if (payload.support !== undefined && payload.support !== "unaided") {
         return ["support must be unaided"];
-      }
-      if (!book.sections.some((section) => section.id === payload.sectionId)) {
-        return ["sectionId must be an exact route section id from course_state"];
       }
       if (!anchorInWhitelist(book, payload.anchor)) return ["anchor is not in the book manifest whitelist"];
       return undefined;

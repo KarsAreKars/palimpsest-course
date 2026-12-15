@@ -35,9 +35,16 @@ function sectionIndex(content) {
     section.pages = [];
     section.body = content.slice(section.md_char_start, section.md_char_end).trim();
   }
-  // A title/copyright block is packaging, not the first lesson. Keep it in
-  // content.md and its citation whitelist, but do not make it a route stop
-  // when the book has substantive sections after it.
+  // A title/copyright block is packaging, not the first lesson. Prefer the
+  // first numbered chapter/subsection when one exists; otherwise retain the
+  // first non-copyright section. Front matter stays in content.md and the
+  // citation whitelist, but is never a route stop by default.
+  const substantiveStart = sections.findIndex((section) =>
+    /^(?:chapter\s+\d+\b|\d+(?:\.\d+)+\s|introduction\b)/i.test(
+      section.heading.replace(/[*_`]/g, "").trim(),
+    ),
+  );
+  if (substantiveStart > 0) return sections.slice(substantiveStart);
   const teachable = sections.length > 1
     ? sections.filter((section, index) => !(index === 0 && /copyright|all rights reserved|published by|isbn/i.test(section.body) && !/chapter\s+\d+/i.test(section.heading)))
     : sections;

@@ -219,7 +219,7 @@ test("check payload schema is legacy-compatible and has no generic thinking fiel
   importFixture(call);
   const def = registrations.questionTypes[0];
   const { QUESTION_SCHEMA, ANSWER_SCHEMA } = require("../dist/lib/teach.cjs");
-  assert.deepEqual(QUESTION_SCHEMA.required, ["conceptSlug", "sectionId", "anchor"]);
+  assert.deepEqual(QUESTION_SCHEMA.required, ["conceptSlug", "anchor"]);
   assert.deepEqual(QUESTION_SCHEMA.properties.checkKind.enum, ["recognition", "transfer"]);
   assert.equal(QUESTION_SCHEMA.properties.checkKind.default, "recognition");
   assert.deepEqual(QUESTION_SCHEMA.properties.support.enum, ["unaided"]);
@@ -254,7 +254,7 @@ test("validateQuestion gates the anchor whitelist; validateAnswer gates confiden
   assert.ok(Array.isArray(bad) && /whitelist/.test(bad[0]));
   const badSection = makeInput(goodAnchor);
   badSection.payload.sectionId = "T";
-  assert.match(def.validateQuestion({ input: badSection })[0], /exact route section id/);
+  assert.equal(def.validateQuestion({ input: badSection }), undefined, "route labels are advisory; exact anchors, not section IDs, gate citation validity");
   assert.equal(def.validateAnswer({ answer: { answer: "  ", confidence: "sure" } })[0], "answer is empty");
   assert.equal(def.validateAnswer({ answer: { answer: "alpha", confidence: "maybe" } })[0], "confidence must be sure | think-so | guessing");
   assert.equal(def.validateAnswer({ answer: { answer: "alpha", confidence: "sure" } }), undefined);

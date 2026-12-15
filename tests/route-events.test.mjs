@@ -33,6 +33,20 @@ test("title and copyright front matter is not the first teachable route stop", (
   assert.match(sections[0].body, /feasible actions/);
 });
 
+test("numbered chapters win over title, contents, foreword, and abbreviations", () => {
+  const content = [
+    "# Mathematics for Machine Learning",
+    "## Marc Peter Deisenroth A. Aldo Faisal Cheng Soon Ong",
+    "## Contents",
+    "## Foreword",
+    "## Table of Abbreviations and Acronyms",
+    "## 1.1 Finding Words for Intuitions",
+    "The opening definition of the field and its mathematical language.",
+  ].join("\n");
+  const sections = sectionIndex(content);
+  assert.equal(sections[0].heading, "1.1 Finding Words for Intuitions");
+});
+
 test("import builds the TOC-ordered route; first unfinished is section 1", (t) => {
   const { state } = fixtureState(t);
   const buffer = fs.readFileSync(FIXTURE);

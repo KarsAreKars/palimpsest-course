@@ -1,6 +1,6 @@
 {
   "name": "palimpsest-course",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Palimpsest Course — turn an hpub book into a guided course inside LearnHarness.",
   "license": "MIT",
   "type": "module",
